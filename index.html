@@ -198,6 +198,22 @@
   .sync.ok{background:var(--canal-soft);color:var(--canal)}
   .exp-t small .by{font-weight:700;color:var(--ink)}
   .check .txt small.who{display:block;color:var(--canal);font-weight:700;margin-top:2px}
+  .route-panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px;margin-bottom:12px}
+  .route-panel:empty{display:none}
+  .rp-top{display:flex;justify-content:space-between;gap:10px}
+  .rp-lbl{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
+  .rp-top b{font-family:var(--serif);font-size:18px;display:block;line-height:1.25}
+  .rp-meta{font-size:14px;font-weight:700;color:var(--canal);margin-top:3px}
+  .rp-from{display:block;font-size:12px;font-weight:500;color:var(--muted)}
+  .rp-x{flex:0 0 32px;height:32px;border-radius:50%;background:#F1EADF;font-size:20px;line-height:1}
+  .rp-modes{display:flex;gap:8px;margin-top:12px}
+  .rp-modes button{flex:1;padding:9px;border-radius:12px;border:1px solid var(--line);background:#fff;font-weight:600;font-size:13.5px}
+  .rp-modes button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .rp-steps{margin-top:10px;font-size:13.5px}
+  .rp-steps summary{cursor:pointer;font-weight:700;color:var(--canal)}
+  .rp-steps ol{margin:8px 0 0 18px;display:grid;gap:6px}
+  .rp-steps small{color:var(--muted)}
+  button.go{border:0;cursor:pointer;font-family:inherit}
   .love{margin-top:14px;padding:18px;border-radius:var(--radius);background:linear-gradient(135deg,var(--rose-soft),var(--terra-soft));text-align:center}
   .love p{font-family:var(--serif);font-style:italic;font-size:17px;color:#6B2A40}
 
@@ -241,6 +257,7 @@
   <section class="view" id="v-map">
     <div class="section-title"><h2>Map</h2><small id="mapSub">Today's stops</small></div>
     <div class="days" id="mapChips"></div>
+    <div class="route-panel" id="routePanel"></div>
     <div id="map">Loading map…</div>
     <div class="card map-info" id="stopList"></div>
     <p class="note">The blue dot is you. The solid line is the route to your next stop; dashed lines join the day's stops in order. Your location stays on this phone.</p>
@@ -458,7 +475,7 @@ function renderDays(){
   $('dayHead').innerHTML=`<div class="badge">${day.icon}</div><div><h3>Day ${dayIdx+1} · ${day.title}</h3><p>${day.sub}</p></div>`;
   const nx=nextEvent();
   $('timeline').innerHTML=day.ev.map(([t,k,h,p,c,pl],i)=>{const st=evTime(dayIdx,i)<new Date()&&!(nx&&nx.di===dayIdx&&nx.ei===i)?'is-done':(nx&&nx.di===dayIdx&&nx.ei===i?'is-next':'');
-    return `<div class="event t-${k} ${st}"><div class="card"><div class="ev-top"><span class="time">${t}</span><span class="tag">${TAGS[k]}</span></div><h4>${h}</h4>${p?`<p>${p}</p>`:''}${c?`<span class="cost">${c}</span>`:''}${pl?`<a class="go" href="${dirUrl(pl)}" target="_blank" rel="noopener">➜ Directions${myPos?' · '+fmtKm(km(myPos,P[pl])):''}</a>`:''}</div></div>`;}).join('');
+    return `<div class="event t-${k} ${st}"><div class="card"><div class="ev-top"><span class="time">${t}</span><span class="tag">${TAGS[k]}</span></div><h4>${h}</h4>${p?`<p>${p}</p>`:''}${c?`<span class="cost">${c}</span>`:''}${pl?`<button class="go" data-route="${pl}">➜ Directions${myPos?' · '+fmtKm(km(myPos,P[pl])):''}</button>`:''}</div></div>`;}).join('');
   $('dayNote').textContent=day.note;
   document.querySelectorAll('#dayChips .day-chip').forEach(b=>b.onclick=()=>{dayIdx=+b.dataset.i;renderDays();});
 }
@@ -567,7 +584,7 @@ function renderNow(){
   if(myPos){pills.push(`📍 ${pl[2]}: ${fmtKm(km(myPos,pl))}`);pills.push(`🏨 LUXE: ${fmtKm(km(myPos,P.luxe))}`);}
   el.innerHTML=`<div class="lbl">${started?'Up next':'Trip starts with'}</div><h3>${ev[2]}</h3><div class="when">${when}</div>
     ${pills.length?`<div class="dist">${pills.map(x=>`<span class="pill">${x}</span>`).join('')}</div>`:'<div style="height:12px"></div>'}
-    <div class="acts"><a href="${dirUrl(ev[5])}" target="_blank" rel="noopener">Directions</a><button class="alt" id="nowMap">See on map</button></div>
+    <div class="acts"><button data-route="${ev[5]}">Directions</button><button class="alt" id="nowMap">See on map</button></div>
     ${!started?`<div class="prev">Then: Grab from Pasay to <b>LUXE In Venice</b>, our home base for 3 nights.</div>`:(pv?`<div class="prev">Last: ${DAYS[pv.di].ev[pv.ei][2]}</div>`:'')}
     ${myPos?'':'<button class="loc-btn" id="locBtn">Use my location to show distances</button>'}`;
   const lb=$('locBtn');if(lb)lb.onclick=startLocation;
@@ -580,7 +597,7 @@ const MAPS_KEY='AIzaSyBfKIHxElv7FDEHo6QSf9xSBn5Birsq-dQ';
 let gmap=null,mapDay=null,mapObjs=[],meMarker=null,routeLine=null,dirRenderer=null,mapsLoading=false;
 function openMap(){
   if(mapDay===null){const nx=nextEvent();mapDay=nx?nx.di:3;}
-  renderMapChips();
+  renderMapChips();renderRoutePanel();
   if(window.google&&google.maps){if(!gmap)initMap();else drawDay();return;}
   if(mapsLoading)return;mapsLoading=true;
   window.__mapsReady=()=>initMap();
@@ -598,7 +615,7 @@ function renderMapChips(){
 function renderStops(){
   const day=DAYS[mapDay],seen=[];day.ev.forEach(e=>{if(e[5]&&!seen.includes(e[5]))seen.push(e[5]);});
   $('mapSub').textContent=`Day ${mapDay+1} · ${day.title}`;
-  $('stopList').innerHTML=seen.map((k,i)=>{const q=P[k];return `<div class="stop"><span class="n">${i+1}</span><div>${q[2]}<small>${day.ev.filter(e=>e[5]===k).map(e=>e[0]).join(' · ')}</small></div>${myPos?`<span class="km">${fmtKm(km(myPos,q))}</span>`:''}<a class="go" style="margin:0 0 0 8px" href="${dirUrl(k)}" target="_blank" rel="noopener">➜</a></div>`;}).join('');
+  $('stopList').innerHTML=seen.map((k,i)=>{const q=P[k];return `<div class="stop"><span class="n">${i+1}</span><div>${q[2]}<small>${day.ev.filter(e=>e[5]===k).map(e=>e[0]).join(' · ')}</small></div>${myPos?`<span class="km">${fmtKm(km(myPos,q))}</span>`:''}<button class="go" style="margin:0 0 0 8px" data-route="${k}" aria-label="Directions">➜</button></div>`;}).join('');
 }
 function initMap(){
   gmap=new google.maps.Map($('map'),{center:{lat:P.luxe[0],lng:P.luxe[1]},zoom:14,disableDefaultUI:true,zoomControl:true,clickableIcons:false,gestureHandling:'greedy'});
@@ -612,7 +629,7 @@ function drawDay(){
     if(!seen.includes(k)){seen.push(k);
       const m=new google.maps.Marker({map:gmap,position:{lat:q[0],lng:q[1]},label:{text:String(seen.length),color:'#fff',fontWeight:'700',fontSize:'12px'},title:q[2],
         icon:{path:google.maps.SymbolPath.CIRCLE,scale:13,fillColor:'#1E2430',fillOpacity:1,strokeColor:'#fff',strokeWeight:2}});
-      const iw=new google.maps.InfoWindow({content:`<div style="font:600 13px system-ui">${q[2]}</div><a href="${dirUrl(k)}" target="_blank" style="font:12px system-ui">Directions</a>`});
+      const iw=new google.maps.InfoWindow({content:`<div style="font:600 13px system-ui">${q[2]}</div><button onclick="showRoute('${k}')" style="margin-top:6px;font:700 12px system-ui;color:#1E6B73;background:#DCEDEC;border:0;border-radius:99px;padding:4px 10px">➜ Directions</button>`});
       m.addListener('click',()=>iw.open({map:gmap,anchor:m}));mapObjs.push(m);}
     path.push({lat:q[0],lng:q[1]});bounds.extend({lat:q[0],lng:q[1]});});
   const pl=new google.maps.Polyline({map:gmap,path,strokeOpacity:0,icons:[{icon:{path:'M 0,-1 0,1',strokeOpacity:.6,strokeColor:'#CF6A4C',scale:3},offset:'0',repeat:'12px'}]});
@@ -621,14 +638,46 @@ function drawDay(){
   else gmap.fitBounds(bounds,40);
   renderStops();routeToNext();
 }
-let lastRouteKey='';
+let lastRouteKey='',routeTarget=null,routeMode='DRIVING',routeInfo=null;
+function showRoute(pl){
+  routeTarget=pl;lastRouteKey='';
+  const q=P[pl];routeMode=myPos&&km(myPos,q)<1.2?'WALKING':'DRIVING';
+  if(!document.getElementById('v-map').classList.contains('active'))document.querySelector('.tab[data-v="map"]').click();
+  else{renderRoutePanel();routeToNext();}
+  if(!myPos)startLocation();
+}
+window.showRoute=showRoute;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-route]');if(b){e.preventDefault();showRoute(b.dataset.route);}});
+function currentTarget(){if(routeTarget)return routeTarget;const nx=nextEvent();return nx?DAYS[nx.di].ev[nx.ei][5]:null;}
+function renderRoutePanel(){
+  const el=$('routePanel'),k=currentTarget();if(!k){el.innerHTML='';return;}
+  const q=P[k],from=myPos?'your location':'LUXE (turn on location for your position)';
+  const info=routeInfo&&routeInfo.k===k?routeInfo:null;
+  el.innerHTML=`<div class="rp-top"><div><div class="rp-lbl">${routeTarget?'Directions to':'Next stop'}</div><b>${q[2]}</b>
+      <div class="rp-meta">${info?(info.ok?`${info.dur} · ${info.dist}`:`About ${info.dist} away · straight line`):'Finding the route…'} <span class="rp-from">from ${from}</span></div></div>
+      ${routeTarget?'<button class="rp-x" id="rpClear" aria-label="Back to next stop">×</button>':''}</div>
+    <div class="rp-modes"><button class="${routeMode==='DRIVING'?'on':''}" data-mode="DRIVING">🚗 Car / Grab</button><button class="${routeMode==='WALKING'?'on':''}" data-mode="WALKING">🚶 Walk</button></div>
+    ${info&&info.steps&&info.steps.length?`<details class="rp-steps"><summary>Show ${info.steps.length} steps</summary><ol>${info.steps.map(t=>`<li>${t}</li>`).join('')}</ol></details>`:''}`;
+  el.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{routeMode=b.dataset.mode;lastRouteKey='';renderRoutePanel();routeToNext();});
+  const c=$('rpClear');if(c)c.onclick=()=>{routeTarget=null;lastRouteKey='';renderRoutePanel();routeToNext();};
+}
 function routeToNext(){
-  if(!gmap||!myPos)return;const nx=nextEvent();if(!nx)return;const k=DAYS[nx.di].ev[nx.ei][5],q=P[k];
-  const rk=k+'|'+myPos.map(v=>v.toFixed(3)).join(',');if(rk===lastRouteKey)return;lastRouteKey=rk;
+  renderRoutePanel();
+  if(!gmap)return;const k=currentTarget();if(!k)return;const q=P[k];
+  const origin=myPos||[P.luxe[0],P.luxe[1]];
+  const rk=k+'|'+routeMode+'|'+origin.map(v=>v.toFixed(3)).join(',');if(rk===lastRouteKey)return;lastRouteKey=rk;
   if(routeLine){routeLine.setMap(null);routeLine=null;}
-  const fallback=()=>{dirRenderer.setDirections({routes:[]});routeLine=new google.maps.Polyline({map:gmap,path:[{lat:myPos[0],lng:myPos[1]},{lat:q[0],lng:q[1]}],strokeColor:'#1E6B73',strokeWeight:4,strokeOpacity:.8});};
-  if(km(myPos,q)>60){fallback();return;}
-  try{new google.maps.DirectionsService().route({origin:{lat:myPos[0],lng:myPos[1]},destination:{lat:q[0],lng:q[1]},travelMode:km(myPos,q)<1.2?'WALKING':'DRIVING'},(r,st)=>{if(st==='OK')dirRenderer.setDirections(r);else fallback();});}
+  const fit=()=>{const bb=new google.maps.LatLngBounds();bb.extend({lat:origin[0],lng:origin[1]});bb.extend({lat:q[0],lng:q[1]});gmap.fitBounds(bb,60);};
+  const fallback=()=>{dirRenderer.setDirections({routes:[]});
+    routeLine=new google.maps.Polyline({map:gmap,path:[{lat:origin[0],lng:origin[1]},{lat:q[0],lng:q[1]}],strokeColor:'#1E6B73',strokeWeight:4,strokeOpacity:.8});
+    routeInfo={k,ok:false,dist:fmtKm(km(origin,q))};renderRoutePanel();if(routeTarget)fit();};
+  if(km(origin,q)>60){fallback();return;}
+  try{new google.maps.DirectionsService().route({origin:{lat:origin[0],lng:origin[1]},destination:{lat:q[0],lng:q[1]},travelMode:routeMode},(r,st)=>{
+      if(st==='OK'){dirRenderer.setDirections(r);const leg=r.routes[0].legs[0];
+        const strip=h=>{const d=document.createElement('div');d.innerHTML=h;return d.textContent;};
+        routeInfo={k,ok:true,dur:leg.duration.text,dist:leg.distance.text,steps:leg.steps.map(x=>`${esc(strip(x.instructions))} <small>(${x.distance.text})</small>`)};
+        renderRoutePanel();if(routeTarget)gmap.fitBounds(r.routes[0].bounds,60);}
+      else fallback();});}
   catch(e){fallback();}
 }
 function updateMapPos(){
