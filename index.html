@@ -197,6 +197,7 @@
   .sync{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:#EEE;color:var(--muted)}
   .sync.ok{background:var(--canal-soft);color:var(--canal)}
   .exp-t small .by{font-weight:700;color:var(--ink)}
+  .check .txt small.who{display:block;color:var(--canal);font-weight:700;margin-top:2px}
   .love{margin-top:14px;padding:18px;border-radius:var(--radius);background:linear-gradient(135deg,var(--rose-soft),var(--terra-soft));text-align:center}
   .love p{font-family:var(--serif);font-style:italic;font-size:17px;color:#6B2A40}
 
@@ -290,7 +291,7 @@
   </section>
 
   <section class="view" id="v-book">
-    <div class="section-title"><h2>To book</h2><small>Tick as we go</small></div>
+    <div class="section-title"><h2>To book</h2><small>Shared with both phones</small></div>
     <div class="card">
       <div class="progress-line"><div class="track"><i id="bookBar"></i></div><b id="bookPct">0/6</b></div>
       <div id="bookList"></div>
@@ -509,17 +510,26 @@ $('copyBtn').onclick=async()=>{
   try{await navigator.clipboard.writeText(lines.join('\n'));toast('Copied');}catch(e){toast('Copy not supported here');}};
 
 const fmtDue=s=>d(s).toLocaleDateString('en-US',{month:'short',day:'numeric'});
-function renderList(el,items,barEl,pctEl,withDue){
+/* shared = stored in Firestore for both phones; otherwise this phone only */
+const sharedChecks={},sharedBy={};
+function renderList(el,items,barEl,pctEl,withDue,shared){
+  const isDone=k=>shared?!!sharedChecks[k]:!!state.checks[k];
   const draw=()=>{
-    el.innerHTML=items.map(([k,t,s,due])=>{const done=!!state.checks[k],late=withDue&&!done&&d(due)<today;
-      return `<div class="check ${done?'done':''}" data-k="${k}" role="checkbox" aria-checked="${done}" tabindex="0"><div class="box">${tick}</div><div class="txt"><b>${t}</b>${s?`<small>${s}</small>`:''}</div>${withDue?`<span class="due ${late?'late':''}">${late?'Overdue · ':'By '}${fmtDue(due)}</span>`:''}</div>`;}).join('');
-    const n=items.filter(([k])=>state.checks[k]).length;
+    el.innerHTML=items.map(([k,t,s,due])=>{const done=isDone(k),late=withDue&&!done&&d(due)<today;
+      const who=shared&&done&&sharedBy[k]?`<small class="who">✓ ${esc(sharedBy[k])}</small>`:'';
+      return `<div class="check ${done?'done':''}" data-k="${k}" role="checkbox" aria-checked="${done}" tabindex="0"><div class="box">${tick}</div><div class="txt"><b>${t}</b>${s?`<small>${s}</small>`:''}${who}</div>${withDue?`<span class="due ${late?'late':''}">${late?'Overdue · ':'By '}${fmtDue(due)}</span>`:''}</div>`;}).join('');
+    const n=items.filter(([k])=>isDone(k)).length;
     barEl.style.width=(n/items.length*100)+'%';pctEl.textContent=`${n}/${items.length}`;
     if(withDue)$('bookedStat').textContent=`${n}/${items.length}`;
-    el.querySelectorAll('.check').forEach(c=>{const go=()=>{state.checks[c.dataset.k]=!state.checks[c.dataset.k];save();draw();
-        if(items.every(([k])=>state.checks[k]))toast(withDue?'All booked 🎉':'All packed! 🧳');};
+    el.querySelectorAll('.check').forEach(c=>{const go=()=>{const k=c.dataset.k;
+        if(shared){
+          if(!window.tripDB){toast('Still connecting… try again in a moment');return;}
+          const v=!sharedChecks[k];sharedChecks[k]=v;sharedBy[k]=v?window.tripName:'';draw();
+          window.tripDB.setCheck(k,v).catch(()=>{sharedChecks[k]=!v;draw();toast('Could not save. Check the trip code.');});
+        }else{state.checks[k]=!state.checks[k];save();draw();}
+        if(items.every(([k])=>isDone(k)))toast(withDue?'All booked 🎉':'All packed! 🧳');};
       c.onclick=go;c.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();go();}};});
-  };draw();
+  };draw();return draw;
 }
 
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
@@ -630,17 +640,17 @@ function updateMapPos(){
 setInterval(()=>{renderNow();},60000);
 
 renderNow();renderDays();renderNearby();renderBudget();
-renderList($('bookList'),BOOK,$('bookBar'),$('bookPct'),true);
+window.redrawBook=renderList($('bookList'),BOOK,$('bookBar'),$('bookPct'),true,true);
 renderList($('packList'),PACK,$('packBar'),$('packPct'),false);
 </script>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {initializeFirestore,persistentLocalCache,collection,addDoc,deleteDoc,doc,onSnapshot,query,orderBy,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {initializeFirestore,persistentLocalCache,collection,addDoc,deleteDoc,setDoc,doc,onSnapshot,query,orderBy,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 const firebaseConfig={apiKey:"AIzaSyDQP0Tupowdnu8t3wQAw8zfIc63hPdhcLs",authDomain:"trip-trip-app.firebaseapp.com",projectId:"trip-trip-app",storageBucket:"trip-trip-app.firebasestorage.app",messagingSenderId:"61969899988",appId:"1:61969899988:web:d8c320dd02028669a0b641"};
 const app=initializeApp(firebaseConfig);
 let db;try{db=initializeFirestore(app,{localCache:persistentLocalCache()});}catch(e){db=initializeFirestore(app,{});}
 const g=id=>document.getElementById(id);
-let unsub=null;
+let unsub=null,unsubChecks=null;
 function connect(code,name){
   if(unsub)unsub();
   const col=collection(db,'trips',code,'expenses');
@@ -653,9 +663,17 @@ function connect(code,name){
     if(err.code==='permission-denied'){try{localStorage.removeItem('bgcTripCode');}catch(e){}g('gate').classList.add('show');g('gateErr').style.display='block';}
     else{g('syncBadge').textContent='offline';}
   });
+  if(unsubChecks)unsubChecks();
+  unsubChecks=onSnapshot(collection(db,'trips',code,'checks'),snap=>{
+    for(const k in sharedChecks)delete sharedChecks[k];
+    snap.docs.forEach(d=>{const v=d.data();sharedChecks[d.id]=!!v.done;sharedBy[d.id]=v.by||'';});
+    if(window.redrawBook)window.redrawBook();
+  },()=>{});
+  window.tripName=name;
   window.tripDB={
     add:e=>addDoc(col,{...e,by:name,ts:serverTimestamp()}),
-    remove:id=>deleteDoc(doc(db,'trips',code,'expenses',id))
+    remove:id=>deleteDoc(doc(db,'trips',code,'expenses',id)),
+    setCheck:(k,done)=>setDoc(doc(db,'trips',code,'checks',k),{done,by:name,ts:serverTimestamp()})
   };
 }
 let code=null,name=null;try{code=localStorage.getItem('bgcTripCode');name=localStorage.getItem('bgcTripName');}catch(e){}
