@@ -316,7 +316,7 @@
   </section>
 
   <section class="view" id="v-pack">
-    <div class="section-title"><h2>Packing</h2><small>Manila is warmer than Baguio</small></div>
+    <div class="section-title"><h2>Packing</h2><small>Shared with both phones</small></div>
     <div class="card">
       <div class="progress-line"><div class="track"><i id="packBar"></i></div><b id="packPct">0/9</b></div>
       <div id="packList"></div>
@@ -703,7 +703,7 @@ setInterval(()=>{renderNow();},60000);
 
 renderNow();renderDays();renderNearby();renderBudget();
 window.redrawBook=renderList($('bookList'),BOOK,$('bookBar'),$('bookPct'),true,true);
-renderList($('packList'),PACK,$('packBar'),$('packPct'),false);
+window.redrawPack=renderList($('packList'),PACK,$('packBar'),$('packPct'),false,true);
 </script>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
@@ -729,7 +729,7 @@ function connect(code,name){
   unsubChecks=onSnapshot(collection(db,'trips',code,'checks'),snap=>{
     for(const k in sharedChecks)delete sharedChecks[k];
     snap.docs.forEach(d=>{const v=d.data();sharedChecks[d.id]=!!v.done;sharedBy[d.id]=v.by||'';});
-    if(window.redrawBook)window.redrawBook();
+    if(window.redrawBook)window.redrawBook();if(window.redrawPack)window.redrawPack();
   },()=>{});
   window.tripName=name;
   window.tripDB={
